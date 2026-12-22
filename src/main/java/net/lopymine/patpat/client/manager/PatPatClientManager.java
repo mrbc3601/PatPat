@@ -215,6 +215,13 @@ public class PatPatClientManager {
 		cameraEntity.mark(false);
 		ProfilerUtils.pop();
 
+		// Vanilla raycasting may skip invisible entities entirely. Perform a narrowly
+		// scoped fallback raycast for PetsPlugin's explicitly marked carrier only.
+		PetsPluginPatTarget petsTarget = findPetsPluginPatTarget(cameraEntity, tickDelta, result);
+		if (petsTarget != null) {
+			result = new EntityHitResult(cameraEntity, petsTarget.entity(), petsTarget.hitPosition());
+		}
+
 		if (!(result instanceof EntityHitResult hitResult)) {
 			LOGGER.debug("Pat rejected: No entity in crosshair");
 			return null;
@@ -245,6 +252,56 @@ public class PatPatClientManager {
 		}
 
 		return pattedEntity;
+	}
+
+
+	/**
+	 * Finds only the invisible carrier explicitly marked by PetsPlugin.
+	 * The candidate must intersect the camera ray and must not be behind
+	 * the block/entity hit already returned by vanilla raycasting.
+	 */
+	@Nullable
+	private static PetsPluginPatTarget findPetsPluginPatTarget(
+			Entity cameraEntity, float tickDelta, HitResult vanillaResult) {
+		final double maxDistance = 5.0D;
+		Vec3 start = cameraEntity.getEyePosition(tickDelta);
+		Vec3 direction = cameraEntity.getViewVector(tickDelta);
+		Vec3 end = start.add(direction.scale(maxDistance));
+
+		AABB searchBox = cameraEntity.getBoundingBox()
+				.expandTowards(end.subtract(start))
+				.inflate(1.0D);
+
+		double obstructionDistanceSquared = vanillaResult.getType() == HitResult.Type.MISS
+				? maxDistance * maxDistance
+				: start.distanceToSqr(vanillaResult.getLocation());
+
+		PetsPluginPatTarget closest = null;
+		double closestDistanceSquared = obstructionDistanceSquared;
+
+		for (LivingEntity candidate : cameraEntity.level().getEntitiesOfClass(
+				LivingEntity.class, searchBox, entity ->
+						entity != cameraEntity
+								&& entity.isInvisible()
+									&& entity.getCustomName() != null
+									&& "petsplugin:pat_target".equals(entity.getCustomName().getString()))) {
+			Optional<Vec3> intersection = candidate.getBoundingBox().inflate(0.15D).clip(start, end);
+			if (intersection.isEmpty()) {
+				continue;
+			}
+
+			Vec3 hitPosition = intersection.get();
+			double distanceSquared = start.distanceToSqr(hitPosition);
+			if (distanceSquared < closestDistanceSquared) {
+				closestDistanceSquared = distanceSquared;
+				closest = new PetsPluginPatTarget(candidate, hitPosition);
+			}
+		}
+
+		return closest;
+	}
+
+	private record PetsPluginPatTarget(LivingEntity entity, Vec3 hitPosition) {
 	}
 
 
