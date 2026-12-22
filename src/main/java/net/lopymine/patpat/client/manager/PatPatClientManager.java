@@ -230,8 +230,12 @@ public class PatPatClientManager {
 			return null;
 		}
 
-		if (pattedEntity.isInvisible()) {
-			LOGGER.debug("Pat rejected: Patted entity is invisible");
+		// PetsPlugin carriers use a hidden, server-synced custom-name marker.
+		// Allow only those invisible entities; keep the normal restriction for all others.
+		boolean petsPluginPatTarget = pattedEntity.getCustomName() != null
+				&& "petsplugin:pat_target".equals(pattedEntity.getCustomName().getString());
+		if (pattedEntity.isInvisible() && !petsPluginPatTarget) {
+			LOGGER.debug("Pat rejected: Patted entity is invisible and is not a PetsPlugin pet");
 			return null;
 		}
 
